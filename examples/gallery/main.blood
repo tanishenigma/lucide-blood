@@ -1,0 +1,76 @@
+/// Headless render of the whole set, in name order.
+/// usage: gallery OUT.png [FIRST COUNT]   (with FIRST COUNT, icons are large and labelled)
+namespace gallery
+
+struct State { first: u64, count: u64, labels: bool, cols: u64 }
+enum Msg { Nothing }
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { move cmds }
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x18181bu32, 1.0)) })
+    let label = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x9f9fa9u32, 1.0)), font: ui.Font { size_pt: 9.0, align: ui.TextAlign.Center } })
+    let ink = ui.Color.from_rgb(0xfafafau32, 1.0)
+    let size: f32 = if s.labels { 48.0 } else { 24.0 }
+    let cell: f32 = if s.labels { 120.0 } else { 32.0 }
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: bg }) { mut v =>
+        let rows = (s.count + s.cols - 1) / s.cols
+        for r in 0..rows {
+            v.row("r${r}", ui.Box { w: .Fill }) { mut v =>
+                for n in 0..s.cols {
+                    let at = r * s.cols + n
+                    if at < s.count {
+                        let i = s.first + at
+                        v.col("c${n}", ui.Box { w: .Fixed { pt: cell }, h: .Fixed { pt: if s.labels { 80.0 } else { cell } }, gap: 6.0, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                            lucide.view(mut v, "i", lucide.all.get(i), size: size, color: ink)
+                            if s.labels { v.text_box("t", lucide.all.name(i), .Fill, .Hug, label) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 && args.len() != 3 {
+            std.sys.Stdio.eprintln("usage: gallery OUT.png [FIRST COUNT]")
+            2u8
+        } else {
+            let s = if args.len() == 3 {
+                let first = std.num.min(number(args[1]), lucide.all.COUNT - 1)
+                State { first, count: std.num.min(number(args[2]), lucide.all.COUNT - first), labels: true, cols: 8 }
+            } else {
+                State { first: 0, count: lucide.all.COUNT, labels: false, cols: 48 }
+            }
+            provide { ui.WindowHost } { shot(args[0], s) }
+        }
+    }
+}
+
+priv fn number(s: str) -> u64 {
+    let n: u64 = 0
+    for c in std.bytes.of_str(s) {
+        if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64() }
+    }
+    n
+}
+
+priv fn shot(out: str, move s: State) -> u8 needs { std.sys.Stdio, ui.WindowHost } {
+    let cell: f32 = if s.labels { 120.0 } else { 32.0 }
+    let line: f32 = if s.labels { 80.0 } else { 32.0 }
+    let width = cell * s.cols.to_f32()
+    let height = line * ((s.count + s.cols - 1) / s.cols).to_f32()
+    let sh = ui.Window.open(width, height, "gallery", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 3 }
+    let w = ui.Scene.open<Msg>(16384, width, height)
+    w.input_with(mut s, .Tick { now_ns: ui.WindowHost.now_ns() }, draw, on)
+    let k = w.step_host_with(s, mut sh, draw)
+    let _ = sh.present_offscreen(mut w, k, false)
+    let ok = sh.screenshot(out)
+    std.sys.Stdio.eprintln("screenshot $out: $ok")
+    sh.close()
+    if ok { 0u8 } else { 4u8 }
+}

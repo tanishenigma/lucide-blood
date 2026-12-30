@@ -1,0 +1,43 @@
+/// A small app using three icons. usage: app OUT.png (headless screenshot)
+namespace app
+
+struct State {}
+enum Msg { Nothing }
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { move cmds }
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x18181bu32, 1.0)) })
+    let ink = ui.Color.from_rgb(0xfafafau32, 1.0)
+    let accent = ui.Color.from_rgb(0xf97316u32, 1.0)
+    v.row("root", ui.Box { w: .Fill, h: .Fill, gap: 24.0, style: bg, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+        lucide.view(mut v, "home", lucide.icon.HOUSE, size: 48.0, color: ink)
+        lucide.view(mut v, "heart", lucide.icon.HEART, size: 48.0, color: accent, stroke: 1.0)
+        lucide.view(mut v, "gear", lucide.icon.SETTINGS, size: 48.0, color: ink, stroke: 3.0)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: app OUT.png")
+            2u8
+        } else {
+            provide { ui.WindowHost } { shot(args[0]) }
+        }
+    }
+}
+
+priv fn shot(out: str) -> u8 needs { std.sys.Stdio, ui.WindowHost } {
+    let sh = ui.Window.open(264.0, 96.0, "lucide", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 3 }
+    let s = State {}
+    let w = ui.Scene.open<Msg>(256, 264.0, 96.0)
+    w.input_with(mut s, .Tick { now_ns: ui.WindowHost.now_ns() }, draw, on)
+    let k = w.step_host_with(s, mut sh, draw)
+    let _ = sh.present_offscreen(mut w, k, false)
+    let ok = sh.screenshot(out)
+    sh.close()
+    if ok { 0u8 } else { 4u8 }
+}

@@ -1,0 +1,45 @@
+namespace lucide
+
+priv fn ops(icon: lucide.Icon) -> u64 fails { std.Malformed } {
+    let d = std.bytes.of_str(icon.data)
+    let at: u64 = 0
+    let n: u64 = 0
+    while lucide.next_op(d, mut at)? is .Some(op) {
+        if n == 0 { assert op.kind == 'M' || op.kind == 'D' }
+        n += 1
+    }
+    n
+}
+
+test "every icon parses and stays on the grid" {
+    assert lucide.all.COUNT > 2000
+    for i in 0..lucide.all.COUNT {
+        if ops(lucide.all.get(i))? == 0 { std.test.fail_msg(lucide.all.name(i)) }
+        let d = std.bytes.of_str(lucide.all.get(i).data)
+        let at: u64 = 0
+        while lucide.next_op(d, mut at)? is .Some(op) {
+            for v in op.p { if v < -1.0 || v > 25.0 { std.test.fail_msg(lucide.all.name(i)) } }
+        }
+    }
+}
+
+test "every icon paints with no dropped strokes at large size" {
+    let st = lucide.Style { size: 512.0, color: ui.Color.from_rgb(0xffffffu32, 1.0) }
+    for i in 0..lucide.all.COUNT {
+        let layer: u64 = 0
+        loop {
+            let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 512.0, 512.0), 0)
+            let n = lucide.paint(mut c, lucide.all.get(i), st, layer)
+            if c.len() == 0 || c.dropped() != 0 { std.test.fail_msg(lucide.all.name(i)) }
+            layer += 1
+            if layer >= n { break }
+        }
+    }
+}
+
+test "malformed data is rejected" {
+    for bad in ["Q 1 2", "M 1", "M a 2", "L 1 2.3.4"] {
+        let rejected = try { let _ = ops(lucide.Icon { data: bad.clone() })?; false } catch { std.Malformed { .. } => true }
+        assert rejected
+    }
+}
